@@ -1,0 +1,26 @@
+Senior Machine Learning Engineer — AI Innovations Corp
+
+About the Role:
+We are seeking an experienced Machine Learning Engineer to join our AI team.
+You will design and deploy production ML systems including LLM-based applications.
+
+Requirements:
+- 5+ years of Python development experience
+- Strong proficiency in PyTorch or TensorFlow for deep learning
+- Experience building and deploying LLM applications (fine-tuning, RAG)
+- Solid understanding of transformer architectures
+- Experience with vector databases (Qdrant, Pinecone, or Weaviate)
+- Proficiency in SQL and experience with data pipelines
+- Docker and Kubernetes experience for containerized deployments
+- Familiarity with HuggingFace ecosystem (Transformers, Datasets)
+- Strong communication and presentation skills
+- Experience with Agile/Scrum methodologies
+
+Preferred Qualifications:
+- Experience with Apache Spark for large-scale data processing
+- Knowledge of MLOps practices and CI/CD for ML workflows
+- AWS or GCP cloud certification
+- Experience with Lean Six Sigma process improvement
+- Master's degree in Computer Science, ML, or related field
+
+We offer competitive salary, equity, and a culture of continuous learning.
