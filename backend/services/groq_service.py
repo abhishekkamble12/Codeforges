@@ -1,4 +1,4 @@
-"""Groq LLM client with retry logic and automatic Bedrock failover."""
+"""Groq LLM client with retry logic. Groq is the sole LLM provider."""
 
 import asyncio
 import time
@@ -9,18 +9,23 @@ from groq import AsyncGroq, RateLimitError, APIError
 from core.config import get_settings
 from core.logging import get_logger
 from core.exceptions import GroqRateLimitError, LLMProviderError
+from services.secrets_service import get_secret
 
 logger = get_logger("groq_service")
 
 _client: AsyncGroq | None = None
 
 
-def get_groq_client() -> AsyncGroq:
+async def get_groq_client() -> AsyncGroq:
     """Return a singleton async Groq client."""
     global _client
     if _client is None:
         settings = get_settings()
-        _client = AsyncGroq(api_key=settings.GROQ_API_KEY)
+        api_key = settings.GROQ_API_KEY
+        if not api_key:
+            # Keep `.env` minimal: store private keys in Supabase/Postgres instead.
+            api_key = await get_secret("GROQ_API_KEY")
+        _client = AsyncGroq(api_key=api_key)
     return _client
 
 
@@ -46,7 +51,7 @@ async def call_groq(
         LLMProviderError: On non-rate-limit API failures after retries.
     """
     settings = get_settings()
-    client = get_groq_client()
+    client = await get_groq_client()
     temp = temperature if temperature is not None else settings.GROQ_EXTRACTION_TEMPERATURE
     tokens = max_tokens or settings.LLM_MAX_TOKENS
     backoff_delays = [1, 2, 4]
@@ -119,29 +124,12 @@ async def call_groq_with_fallback(
     max_tokens: int | None = None,
     response_format: dict[str, str] | None = None,
 ) -> dict[str, Any]:
-    """Try Groq first; on failure, transparently fall back to Bedrock Claude.
-
-    Returns:
-        Dict with 'content', 'usage', and 'provider' ("groq" or "bedrock").
-    """
-    try:
-        result = await call_groq(
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            response_format=response_format,
-        )
-        result["provider"] = "groq"
-        return result
-
-    except (GroqRateLimitError, LLMProviderError) as exc:
-        logger.warning(f"Falling back to Bedrock Claude: {exc.message}")
-        from services.bedrock_service import call_bedrock_llm
-
-        result = await call_bedrock_llm(
-            messages=messages,
-            temperature=temperature,
-            max_tokens=max_tokens,
-        )
-        result["provider"] = "bedrock"
-        return result
+    """Call Groq as the sole LLM provider. Raises LLMProviderError on failure."""
+    result = await call_groq(
+        messages=messages,
+        temperature=temperature,
+        max_tokens=max_tokens,
+        response_format=response_format,
+    )
+    result["provider"] = "groq"
+    return result

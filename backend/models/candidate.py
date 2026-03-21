@@ -10,8 +10,8 @@ class CandidateProfile(BaseModel):
     candidate_name: str = Field(description="Full name of the candidate")
     target_role: str = Field(description="Target job title")
     company: str = Field(default="", description="Target company name")
-    resume_s3_key: str = Field(description="S3 object key for the uploaded resume")
-    jd_s3_key: str = Field(description="S3 object key for the uploaded JD")
+    resume_storage_path: str = Field(description="Storage object path for the uploaded resume")
+    jd_storage_path: str = Field(description="Storage object path for the uploaded JD")
     created_at: datetime = Field(
         default_factory=lambda: datetime.now(timezone.utc),
         description="Timestamp when the session was created",

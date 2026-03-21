@@ -1,6 +1,9 @@
 """FastAPI application entry point with CORS, lifespan events, and route registration."""
 
 import sys
+import os
+os.environ["KMP_DUPLICATE_LIB_OK"] = "TRUE"
+
 from pathlib import Path
 from contextlib import asynccontextmanager
 
@@ -32,27 +35,38 @@ async def lifespan(app: FastAPI):
     logger.info(f"Starting Adaptive Onboarding Engine (env={settings.APP_ENV})")
 
     try:
-        from services.qdrant_service import init_collections
-        await init_collections()
-        logger.info("Qdrant collections initialized")
+        from services.vector_service import ensure_vector_schema
+        await ensure_vector_schema()
+        logger.info("Supabase pgvector schema verified")
     except Exception as exc:
-        logger.warning(f"Qdrant init skipped (not critical for startup): {exc}")
+        logger.warning(f"pgvector extension or schema initialization failed: {exc}")
 
     try:
-        from services.onet_service import populate_qdrant_taxonomy
-        count = await populate_qdrant_taxonomy()
+        from services.onet_service import populate_supabase_taxonomy
+        count = await populate_supabase_taxonomy()
         logger.info(f"O*NET taxonomy populated: {count} skills")
     except Exception as exc:
         logger.warning(f"O*NET taxonomy population skipped: {exc}")
 
-    yield
-
+    # Ensure pipeline session schema exists (Supabase/Postgres)
     try:
-        from services.redis_service import close as close_redis
-        await close_redis()
-        logger.info("Redis connection closed")
-    except Exception:
-        pass
+        from services.sessions_service import ensure_sessions_schema
+
+        await ensure_sessions_schema()
+        logger.info("Sessions schema verified")
+    except Exception as exc:
+        logger.warning(f"Sessions schema check failed: {exc}")
+
+    # Ensure app secrets schema exists (for private API keys)
+    try:
+        from services.secrets_service import ensure_secrets_schema
+
+        await ensure_secrets_schema()
+        logger.info("App secrets schema verified")
+    except Exception as exc:
+        logger.warning(f"Secrets schema check failed: {exc}")
+
+    yield
 
     logger.info("Application shutdown complete")
 

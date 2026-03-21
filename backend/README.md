@@ -1,6 +1,6 @@
 # AI-Adaptive Onboarding Engine
 
-**An intelligent, production-grade backend that dynamically generates personalized learning pathways by analyzing skill gaps between a candidate's resume and a target job description.** Built with a multi-agent LangGraph pipeline, it extracts skills from uploaded documents, performs semantic gap analysis, resolves prerequisite dependencies via DAG topological sort, assigns grounded courses from a curated catalog, and generates per-module reasoning traces — all with built-in hallucination guarding, Groq/Bedrock LLM failover, and full LangSmith observability.
+**An intelligent, production-grade backend that dynamically generates personalized learning pathways by analyzing skill gaps between a candidate's resume and a target job description.** Built with a multi-agent LangGraph pipeline, it extracts skills from uploaded documents, performs semantic gap analysis, resolves prerequisite dependencies via DAG topological sort, assigns grounded courses from a curated catalog (with dynamic YouTube API fallbacks), and generates per-module reasoning traces enriched by live Tavily web search — all with built-in hallucination guarding, Groq LLM calls, and full LangSmith observability.
 
 ---
 
@@ -16,12 +16,12 @@ graph TD
 
     C --> D[Document Parser]
     D -->|PyMuPDF/DOCX| E[Skill Extractor]
-    E -->|Groq LLM + Bedrock Fallback| F[Embedding Indexer]
-    F -->|SentenceTransformer → Qdrant| G[Gap Analyzer]
+    E -->|Groq LLM| F[Embedding Indexer]
+    F -->|SentenceTransformer → pgvector (Supabase)| G[Gap Analyzer]
     G -->|Cosine Similarity Matching| H[Prerequisite Mapper]
     H -->|NetworkX DAG + Topo Sort| I[Path Generator]
-    I -->|Course Catalog Grounding| J[Reasoning Tracer]
-    J -->|Per-Module LLM Justification| K[Hallucination Guard]
+    I -->|Course Catalog / YouTube API| J[Reasoning Tracer]
+    J -->|Per-Module LLM + Tavily Search| K[Hallucination Guard]
     K -->|Catalog Validation| L{Valid?}
     L -->|Yes| M[Response Formatter]
     L -->|No, retry ≤2| I
@@ -29,18 +29,16 @@ graph TD
     M --> O[Final LearningPath JSON]
 
     subgraph External Services
-        S3[(AWS S3)]
-        Qdrant[(Qdrant Vector DB)]
-        Redis[(Redis Cache)]
+        Storage[(Supabase Storage)]
+        Pgvector[(Supabase pgvector)]
         Groq[Groq API]
-        Bedrock[AWS Bedrock]
+        Tavily[Tavily Search API]
+        YouTube[YouTube Data API]
     end
 
-    D --> S3
-    F --> Qdrant
-    E --> Redis
+    D --> Storage
+    F --> Pgvector
     E --> Groq
-    E -.->|failover| Bedrock
 ```
 
 ## LangGraph Pipeline
@@ -66,7 +64,9 @@ flowchart LR
 
 - **Docker** & **Docker Compose** (v2+)
 - **Groq API Key** — [console.groq.com](https://console.groq.com)
-- **AWS Credentials** — For S3 document storage and Bedrock LLM fallback
+- **Supabase Project** — Uses Supabase Storage (bucket `uploads`). Only needs one Supabase Service Role Key. Ensure the `pgvector` extension is enabled on your database.
+- **Tavily API Key** — For live industry context in AI reasoning traces.
+- **YouTube Data API v3 Key** — For dynamic course video fallbacks.
 - **LangSmith API Key** (optional) — For tracing at [smith.langchain.com](https://smith.langchain.com)
 
 ## Quick Start
@@ -75,12 +75,19 @@ flowchart LR
 # 1. Clone and configure
 cd backend
 cp .env.example .env
-# Edit .env with your API keys
 
-# 2. Launch all services
+# 2. Fill in your Supabase + database credentials and API keys in `.env`:
+#    - SUPABASE_URL
+#    - SUPABASE_SERVICE_ROLE_KEY
+#    - DATABASE_URL
+#    - TAVILY_API_KEY
+#    - YOUTUBE_API_KEY
+# 3. Store `GROQ_API_KEY` in Postgres `app_secrets` table (key = `GROQ_API_KEY`).
+
+# 3. Launch all services
 docker-compose up --build -d
 
-# 3. Verify
+# 4. Verify
 curl http://localhost:8000/api/v1/health
 ```
 
@@ -104,8 +111,10 @@ curl -X POST http://localhost:8000/api/v1/upload \
 ```json
 {
   "session_id": "a1b2c3d4-...",
-  "resume_s3_key": "uploads/a1b2c3d4/resume.pdf",
-  "jd_s3_key": "uploads/a1b2c3d4/jd.pdf",
+  "resume_storage_path": "uploads/a1b2c3d4/resume.pdf",
+  "jd_storage_path": "uploads/a1b2c3d4/jd.pdf",
+  "resume_signed_url": "<optional>",
+  "jd_signed_url": "<optional>",
   "status": "uploaded"
 }
 ```
@@ -160,7 +169,6 @@ curl http://localhost:8000/api/v1/pathway/a1b2c3d4-...
   "reasoning_summary": "...",
   "pipeline_metadata": {
     "groq_tokens_used": 4500,
-    "bedrock_tokens_used": 0,
     "processing_time_ms": 12340,
     "langsmith_trace_url": "..."
   }
@@ -191,7 +199,7 @@ The adaptive pathing algorithm transforms a flat list of skill gaps into a struc
 
 **Step 2: Topological Sorting** constructs a subgraph containing only the needed skills and runs `nx.topological_sort()` to produce a valid learning order. This guarantees that every module appears after all its prerequisites in the final path. The algorithm handles disconnected components and diamond dependencies correctly, producing an optimal linear sequence from the partial order.
 
-**Step 3: Grounded Course Assignment** matches each skill in the sorted sequence to a specific course from the curated catalog of 60+ entries. Matching considers the candidate's current proficiency level, domain alignment (tech vs. data vs. operations), and course difficulty. A hallucination guard then validates that every assigned course actually exists in the catalog with correct URLs, providers, and hours — re-routing through the path generator up to 2 times if any invented content is detected.
+**Step 3: Grounded Course Assignment** matches each skill in the sorted sequence to a specific course from the curated catalog of 60+ entries. If no catalog course matches the highly specific skill, the system leverages the **YouTube Data API** to dynamically serve a relevant, high-quality tutorial video. Matching considers the candidate's current proficiency level, domain alignment (tech vs. data vs. operations), and course difficulty. A hallucination guard then validates that every assigned course actually exists with correct URLs, providers, and hours — re-routing through the path generator up to 2 times if any invented content is detected.
 
 ## Datasets Used
 
@@ -218,11 +226,11 @@ The adaptive pathing algorithm transforms a flat list of skill gaps into a struc
 | Runtime | Python 3.11+, FastAPI, Uvicorn |
 | Orchestration | LangGraph (stateful multi-agent) |
 | Primary LLM | Groq (llama-3.1-70b-versatile) |
-| Fallback LLM | AWS Bedrock (Claude 3 Sonnet) |
+| Fallback LLM | Groq (single provider) |
 | Embeddings | HuggingFace SentenceTransformer |
-| Vector Store | Qdrant |
-| Caching | Redis |
-| Storage | AWS S3 |
+| Vector Store | Supabase pgvector |
+| Caching | Postgres-backed sessions |
+| Storage | Supabase Storage |
 | Graph Analysis | NetworkX |
 | Document Parsing | PyMuPDF, python-docx |
 | Observability | LangSmith |

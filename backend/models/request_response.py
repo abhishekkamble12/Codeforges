@@ -6,8 +6,10 @@ from pydantic import BaseModel, Field
 class UploadResponse(BaseModel):
     """Response after uploading resume and JD files."""
     session_id: str = Field(description="Unique session identifier")
-    resume_s3_key: str = Field(description="S3 key where resume was stored")
-    jd_s3_key: str = Field(description="S3 key where JD was stored")
+    resume_storage_path: str = Field(description="Storage path where resume was stored")
+    jd_storage_path: str = Field(description="Storage path where JD was stored")
+    resume_signed_url: str | None = Field(default=None, description="Signed URL for the resume file (if available)")
+    jd_signed_url: str | None = Field(default=None, description="Signed URL for the job description file (if available)")
     status: str = Field(default="uploaded", description="Upload status")
 
 

@@ -1,0 +1,7 @@
+Full Stack AI Developer
+Requirements:
+- Strong in Python and FastAPI
+- Frontend experience with React and TypeScript
+- Experience building GenAI applications using LangChain and LLMs
+- Knowledge of Docker and CI/CD
+- Vector Database experience (e.g. Pinecone)

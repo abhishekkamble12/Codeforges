@@ -55,9 +55,6 @@ class AnalysisSummary(BaseModel):
 class PipelineMetadata(BaseModel):
     """Observability metadata from the pipeline run."""
     groq_tokens_used: int = Field(default=0, description="Total Groq tokens consumed")
-    bedrock_tokens_used: int = Field(
-        default=0, description="Total Bedrock tokens consumed"
-    )
     processing_time_ms: int = Field(default=0, description="End-to-end latency in ms")
     langsmith_trace_url: str = Field(
         default="", description="Link to LangSmith trace for this run"

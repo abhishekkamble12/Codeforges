@@ -6,6 +6,8 @@ from typing import Any
 from agents.state import OnboardingState
 from core.logging import get_logger
 from chains.reasoning_chain import generate_reasoning_trace, generate_path_summary
+from services.embedding_service import embed_text
+from services.vector_service import RESUME_CHUNKS_TABLE, search_similar
 
 logger = get_logger("reasoning_agent")
 
@@ -32,24 +34,44 @@ async def reasoning_tracer(state: OnboardingState) -> dict[str, Any]:
     existing_skills = [s["name"] for s in state.get("candidate_skills", [])]
 
     groq_tokens = state.get("groq_tokens_used", 0)
-    bedrock_tokens = state.get("bedrock_tokens_used", 0)
+
+    async def _evidence_for_skill(skill: str) -> list[str]:
+        """Fetch top resume evidence snippets for *skill* via pgvector similarity search."""
+        try:
+            query_vector = await embed_text(skill)
+            rows = await search_similar(
+                table=RESUME_CHUNKS_TABLE,
+                query_vector=query_vector,
+                limit=3,
+                score_threshold=0.15,
+                filter_conditions={
+                    "session_id": state["session_id"],
+                    "source": "resume",
+                },
+            )
+            return [
+                r.get("payload", {}).get("content", "")
+                for r in rows
+                if r.get("payload", {}).get("content")
+            ]
+        except Exception as exc:
+            logger.warning(f"RAG evidence lookup failed for skill '{skill}': {exc}")
+            return []
 
     for module in modules:
+        evidence_snippets = await _evidence_for_skill(module["skill_name"])
         result = await generate_reasoning_trace(
             candidate_name=candidate_name,
             job_title=target_role,
             company=company,
             existing_skills=existing_skills,
             gap_skill=module["skill_name"],
+            evidence_snippets=evidence_snippets,
         )
         module["reasoning_trace"] = result["reasoning"]
 
         usage = result.get("usage", {})
-        total = usage.get("total_tokens", 0)
-        if result.get("provider") == "bedrock":
-            bedrock_tokens += total
-        else:
-            groq_tokens += total
+        groq_tokens += usage.get("total_tokens", 0)
 
     total_hours = sum(m["course"]["estimated_hours"] for m in modules)
     top_gaps = [m["skill_name"] for m in modules[:5]]
@@ -64,11 +86,7 @@ async def reasoning_tracer(state: OnboardingState) -> dict[str, Any]:
     )
 
     usage = summary_result.get("usage", {})
-    total = usage.get("total_tokens", 0)
-    if summary_result.get("provider") == "bedrock":
-        bedrock_tokens += total
-    else:
-        groq_tokens += total
+    groq_tokens += usage.get("total_tokens", 0)
 
     elapsed = int((time.monotonic() - start) * 1000)
     logger.info(
@@ -79,5 +97,4 @@ async def reasoning_tracer(state: OnboardingState) -> dict[str, Any]:
         "learning_modules": modules,
         "reasoning_summary": summary_result["summary"],
         "groq_tokens_used": groq_tokens,
-        "bedrock_tokens_used": bedrock_tokens,
     }

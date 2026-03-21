@@ -4,6 +4,7 @@ from typing import Any
 
 from core.logging import get_logger
 from services.groq_service import call_groq_with_fallback
+from services.tavily_service import search_tavily
 
 logger = get_logger("reasoning_chain")
 
@@ -20,6 +21,7 @@ async def generate_reasoning_trace(
     company: str,
     existing_skills: list[str],
     gap_skill: str,
+    evidence_snippets: list[str] | None = None,
 ) -> dict[str, Any]:
     """Generate a reasoning trace for why a learning module is recommended.
 
@@ -29,11 +31,19 @@ async def generate_reasoning_trace(
         company: Target company name.
         existing_skills: List of candidate's current skill names.
         gap_skill: The skill this module aims to teach.
+        evidence_snippets: Optional snippets from the candidate resume used to ground the output.
 
     Returns:
         Dict with 'reasoning' text and 'usage' token data.
     """
     skills_str = ", ".join(existing_skills[:10]) if existing_skills else "no directly relevant skills"
+    evidence_str = ""
+    if evidence_snippets:
+        # Keep the prompt compact; we want short grounded quotes.
+        trimmed = [s.strip()[:500] for s in evidence_snippets if s and s.strip()]
+        evidence_str = "\n\n".join(trimmed)
+
+    search_context = await search_tavily(f"why is {gap_skill} important for {job_title}")
 
     prompt = REASONING_PROMPT_TEMPLATE.format(
         candidate_name=candidate_name,
@@ -42,6 +52,20 @@ async def generate_reasoning_trace(
         existing_skills=skills_str,
         gap_skill=gap_skill,
     )
+
+    if search_context:
+        prompt += (
+            "\n\nINDUSTRY CONTEXT (from latest web search):\n"
+            f"{search_context}\n\n"
+            "Use this context to strengthen your reasoning."
+        )
+
+    if evidence_str:
+        prompt += (
+            "\n\nEVIDENCE SNIPPETS (grounding from resume chunks):\n"
+            f"{evidence_str}\n\n"
+            "Use these snippets to ensure the reasoning is grounded in the candidate's resume."
+        )
 
     messages = [
         {"role": "system", "content": "You are a career development advisor. Be concise and specific."},

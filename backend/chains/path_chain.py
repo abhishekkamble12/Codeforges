@@ -8,6 +8,7 @@ from typing import Any
 import networkx as nx
 
 from core.logging import get_logger
+from services.youtube_service import search_youtube_course
 
 logger = get_logger("path_chain")
 
@@ -193,16 +194,21 @@ async def generate_learning_path(
             }
             cumulative_hours += course["estimated_hours"]
         else:
-            course_info = {
-                "course_id": f"gen-{uuid.uuid4().hex[:8]}",
-                "title": f"Learn {skill_name}",
-                "provider": "Self-study",
-                "url": "",
-                "estimated_hours": 8.0,
-                "difficulty": required_prof,
-                "format": "self-paced",
-            }
-            cumulative_hours += 8.0
+            yt_course = await search_youtube_course(skill_name, required_prof)
+            if yt_course:
+                course_info = yt_course
+                cumulative_hours += yt_course["estimated_hours"]
+            else:
+                course_info = {
+                    "course_id": f"gen-{uuid.uuid4().hex[:8]}",
+                    "title": f"Learn {skill_name}",
+                    "provider": "Self-study",
+                    "url": "",
+                    "estimated_hours": 8.0,
+                    "difficulty": required_prof,
+                    "format": "self-paced",
+                }
+                cumulative_hours += 8.0
 
         modules.append({
             "module_id": module_id,

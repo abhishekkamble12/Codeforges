@@ -21,17 +21,12 @@ class SkillExtractionError(OnboardingBaseError):
 
 
 class LLMProviderError(OnboardingBaseError):
-    """Raised when both Groq and Bedrock fail to respond."""
+    """Raised when the configured LLM provider fails to respond."""
     pass
 
 
 class GroqRateLimitError(LLMProviderError):
     """Raised when Groq returns a 429 rate-limit response."""
-    pass
-
-
-class BedrockThrottlingError(LLMProviderError):
-    """Raised when AWS Bedrock returns a ThrottlingException."""
     pass
 
 
@@ -41,17 +36,17 @@ class EmbeddingError(OnboardingBaseError):
 
 
 class VectorStoreError(OnboardingBaseError):
-    """Raised when Qdrant operations fail."""
+    """Raised when vector store operations fail."""
     pass
 
 
 class StorageError(OnboardingBaseError):
-    """Raised when S3 operations fail."""
+    """Raised when file storage operations fail."""
     pass
 
 
 class CacheError(OnboardingBaseError):
-    """Raised when Redis operations fail (non-fatal, logged as warning)."""
+    """Raised when application caching operations fail."""
     pass
 
 
@@ -77,4 +72,14 @@ class SessionNotFoundError(OnboardingBaseError):
 
 class FileValidationError(OnboardingBaseError):
     """Raised when an uploaded file fails validation (type, size)."""
+    pass
+
+
+class SessionError(OnboardingBaseError):
+    """Raised when session storage (database) operations fail."""
+    pass
+
+
+class ConfigurationError(OnboardingBaseError):
+    """Raised when required configuration values are missing or invalid."""
     pass

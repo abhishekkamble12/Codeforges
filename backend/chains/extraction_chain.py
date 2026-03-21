@@ -32,7 +32,7 @@ EXTRACTION_HUMAN_PROMPT = "Extract skills from this text:\n\n{text}"
 
 
 async def extract_skills_from_text(text: str) -> dict[str, Any]:
-    """Extract structured skills from raw document text using Groq/Bedrock.
+    """Extract structured skills from raw document text using Groq.
 
     Args:
         text: Raw text from a resume or similar document.

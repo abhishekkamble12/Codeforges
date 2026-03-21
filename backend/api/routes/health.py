@@ -19,11 +19,16 @@ async def _check_component(name: str, check_fn) -> dict:
     try:
         result = await check_fn()
         latency = int((time.monotonic() - start) * 1000)
-        return {
+        out = {
             "name": name,
             "status": result.get("status", "healthy"),
             "latency_ms": latency,
         }
+        # Preserve any extra details (e.g. error strings).
+        for k, v in result.items():
+            if k not in out:
+                out[k] = v
+        return out
     except Exception as exc:
         latency = int((time.monotonic() - start) * 1000)
         return {
@@ -36,18 +41,18 @@ async def _check_component(name: str, check_fn) -> dict:
 
 @router.get("/health", response_model=HealthCheckResponse)
 async def health_check() -> HealthCheckResponse:
-    """Check connectivity to Groq, Bedrock, Qdrant, Redis, and S3.
+    """Check connectivity to Supabase Storage, Supabase database, and Groq.
 
     Returns:
         HealthCheckResponse with per-component status and latency.
     """
-    from services.redis_service import check_health as redis_health
-    from services.s3_service import check_health as s3_health
+    from services.storage_service import check_health as storage_health
 
-    async def qdrant_health():
-        from services.qdrant_service import get_qdrant_client
-        client = get_qdrant_client()
-        await asyncio.to_thread(client.get_collections)
+    async def database_health():
+        from services.supabase_client import get_supabase_client
+        client = get_supabase_client()
+        # Use postgrest to execute a lightweight query
+        client.table("documents").select("id").limit(1).execute()
         return {"status": "healthy"}
 
     async def groq_health():
@@ -56,9 +61,8 @@ async def health_check() -> HealthCheckResponse:
         return {"status": "healthy"}
 
     checks = await asyncio.gather(
-        _check_component("redis", redis_health),
-        _check_component("s3", s3_health),
-        _check_component("qdrant", qdrant_health),
+        _check_component("storage", storage_health),
+        _check_component("database", database_health),
         _check_component("groq", groq_health),
         return_exceptions=True,
     )

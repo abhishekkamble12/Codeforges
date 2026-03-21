@@ -116,8 +116,10 @@ async def analyze_skill_gaps(
 
         if best_sim >= 0.6:
             gap_type = GapType.ADJACENT.value
+            current_prof = best_cand.get("proficiency", "beginner") if best_cand else "none"
         else:
             gap_type = GapType.MISSING.value
+            current_prof = "none"
 
         severity = role_weight * 1.0
         gaps.append({
@@ -125,7 +127,7 @@ async def analyze_skill_gaps(
             "gap_type": gap_type,
             "gap_severity": round(severity, 3),
             "required_proficiency": required_prof,
-            "current_proficiency": None,
+            "current_proficiency": current_prof,
             "role_weight": role_weight,
             "onet_code": req.get("onet_code", ""),
         })

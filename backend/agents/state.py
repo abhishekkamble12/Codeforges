@@ -16,9 +16,9 @@ class OnboardingState(TypedDict, total=False):
     target_role: str
     company: str
 
-    # --- S3 keys ---
-    resume_s3_key: str
-    jd_s3_key: str
+    # --- Storage paths ---
+    resume_storage_path: str
+    jd_storage_path: str
 
     # --- Document parsing outputs ---
     raw_text_resume: str
@@ -58,6 +58,5 @@ class OnboardingState(TypedDict, total=False):
 
     # --- Observability ---
     groq_tokens_used: int
-    bedrock_tokens_used: int
     processing_start_ms: int
     errors: list[str]

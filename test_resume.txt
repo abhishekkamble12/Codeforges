@@ -1,0 +1,5 @@
+John Doe
+Software Engineer
+Experience: 2 years building web apps.
+Skills: Python, HTML, CSS, JavaScript, Git.
+Strong problem solver and team player.

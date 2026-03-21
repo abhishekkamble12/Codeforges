@@ -1,7 +1,8 @@
-"""Agent 1: Document parsing (PDF/DOCX) and text chunking with Qdrant indexing."""
+"""Agent 1: Document parsing (PDF/DOCX) and text chunking with pgvector indexing."""
 
 import io
 import time
+import uuid
 from typing import Any
 
 import fitz  # PyMuPDF
@@ -10,11 +11,11 @@ from docx import Document as DocxDocument
 from agents.state import OnboardingState
 from core.logging import get_logger
 from core.exceptions import DocumentParsingError
-from services.s3_service import download_file
+from services.storage_service import download_file
 from services.embedding_service import embed_texts
-from services.qdrant_service import (
-    upsert_points,
-    RESUME_CHUNKS_COLLECTION,
+from services.vector_service import (
+    upsert_embeddings,
+    RESUME_CHUNKS_TABLE,
     delete_by_filter,
 )
 
@@ -70,7 +71,7 @@ def _extract_text(content: bytes, key: str) -> str:
 
     Args:
         content: Raw file bytes.
-        key: S3 key (used to determine file type).
+        key: Storage path (used to determine file type).
 
     Returns:
         Extracted text.
@@ -110,13 +111,13 @@ def _chunk_text(text: str) -> list[str]:
 
 
 async def document_parser(state: OnboardingState) -> dict[str, Any]:
-    """Parse uploaded documents from S3 and extract raw text.
+    """Parse uploaded documents from storage and extract raw text.
 
-    Downloads resume and JD from S3, extracts text via PyMuPDF/python-docx,
+    Downloads resume and JD from storage, extracts text via PyMuPDF/python-docx,
     then chunks the resume for embedding.
 
     Args:
-        state: Current pipeline state with S3 keys.
+        state: Current pipeline state with storage paths.
 
     Returns:
         State updates with raw text and chunks.
@@ -125,8 +126,8 @@ async def document_parser(state: OnboardingState) -> dict[str, Any]:
     logger.info(f"[document_parser] ENTER session={state.get('session_id', 'unknown')}")
 
     try:
-        resume_content = await download_file(state["resume_s3_key"])
-        raw_resume = _extract_text(resume_content, state["resume_s3_key"])
+        resume_content = await download_file(state["resume_storage_path"])
+        raw_resume = _extract_text(resume_content, state["resume_storage_path"])
     except DocumentParsingError:
         raise
     except Exception as exc:
@@ -135,8 +136,8 @@ async def document_parser(state: OnboardingState) -> dict[str, Any]:
         )
 
     try:
-        jd_content = await download_file(state["jd_s3_key"])
-        raw_jd = _extract_text(jd_content, state["jd_s3_key"])
+        jd_content = await download_file(state["jd_storage_path"])
+        raw_jd = _extract_text(jd_content, state["jd_storage_path"])
     except DocumentParsingError:
         raise
     except Exception as exc:
@@ -165,8 +166,7 @@ async def document_parser(state: OnboardingState) -> dict[str, Any]:
 async def skill_extractor(state: OnboardingState) -> dict[str, Any]:
     """Extract structured skills from resume and JD text using LLM chains.
 
-    Uses the extraction_chain for resume and jd_chain for JD, with
-    automatic Groq→Bedrock failover.
+    Uses the extraction_chain for resume and jd_chain for JD.
 
     Args:
         state: Pipeline state with raw text.
@@ -201,14 +201,9 @@ async def skill_extractor(state: OnboardingState) -> dict[str, Any]:
             skill["name"] = onet_match.get("name", skill["name"])
 
     groq_tokens = 0
-    bedrock_tokens = 0
     for res in [resume_result, jd_result]:
         usage = res.get("usage", {})
-        total = usage.get("total_tokens", 0)
-        if res.get("provider") == "bedrock":
-            bedrock_tokens += total
-        else:
-            groq_tokens += total
+        groq_tokens += usage.get("total_tokens", 0)
 
     elapsed = int((time.monotonic() - start) * 1000)
     logger.info(
@@ -222,12 +217,11 @@ async def skill_extractor(state: OnboardingState) -> dict[str, Any]:
         "required_skills": required_skills,
         "preferred_skills": preferred_skills,
         "groq_tokens_used": state.get("groq_tokens_used", 0) + groq_tokens,
-        "bedrock_tokens_used": state.get("bedrock_tokens_used", 0) + bedrock_tokens,
     }
 
 
 async def embedding_indexer(state: OnboardingState) -> dict[str, Any]:
-    """Embed document chunks and store them in Qdrant for semantic search.
+    """Embed document chunks and store them in pgvector for semantic search.
 
     Args:
         state: Pipeline state with text chunks.
@@ -239,7 +233,7 @@ async def embedding_indexer(state: OnboardingState) -> dict[str, Any]:
     logger.info(f"[embedding_indexer] ENTER session={state.get('session_id', 'unknown')}")
     session_id = state.get("session_id", "unknown")
 
-    await delete_by_filter(RESUME_CHUNKS_COLLECTION, "session_id", session_id)
+    await delete_by_filter(RESUME_CHUNKS_TABLE, "session_id", session_id)
 
     all_chunks = []
     sources = []
@@ -255,16 +249,13 @@ async def embedding_indexer(state: OnboardingState) -> dict[str, Any]:
         points = []
         for i, (chunk, source, emb) in enumerate(zip(all_chunks, sources, embeddings)):
             points.append({
-                "id": i,
-                "vector": emb,
-                "payload": {
-                    "session_id": session_id,
-                    "chunk_index": i,
-                    "text": chunk[:500],
-                    "source": source,
-                },
+                "id": str(uuid.uuid4()),
+                "session_id": session_id,
+                "content": chunk,
+                "embedding": emb,
+                "metadata": {"chunk_index": i, "source": source},
             })
-        await upsert_points(RESUME_CHUNKS_COLLECTION, points)
+        await upsert_embeddings(RESUME_CHUNKS_TABLE, points)
 
     elapsed = int((time.monotonic() - start) * 1000)
     logger.info(f"[embedding_indexer] EXIT elapsed={elapsed}ms chunks={len(all_chunks)}")

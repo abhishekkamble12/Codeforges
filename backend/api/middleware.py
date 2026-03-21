@@ -44,7 +44,7 @@ class TimingMiddleware(BaseHTTPMiddleware):
 class RateLimitMiddleware(BaseHTTPMiddleware):
     """Simple in-memory rate limiter (per IP, sliding window).
 
-    For production, replace with Redis-backed rate limiting.
+    For production, replace with persistent shared rate limiting.
     """
 
     def __init__(self, app, max_requests: int = 100, window_seconds: int = 60):

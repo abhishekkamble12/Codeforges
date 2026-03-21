@@ -5,7 +5,7 @@ from fastapi.responses import JSONResponse
 
 from models.request_response import PathwayStatusResponse
 from core.logging import get_logger
-from services.redis_service import get_session_state
+from services.sessions_service import get_session_state
 
 logger = get_logger("pathway")
 
@@ -37,7 +37,14 @@ async def get_pathway(session_id: str):
     if status == "complete":
         result = session.get("result", {})
         logger.info(f"Returning completed pathway for session {session_id}")
-        return JSONResponse(content=result)
+        return JSONResponse(
+            content={
+                "session_id": session_id,
+                "status": "complete",
+                "message": "Analysis completed successfully.",
+                "result": result,
+            }
+        )
 
     if status == "failed":
         error_msg = session.get("error", "Unknown error")

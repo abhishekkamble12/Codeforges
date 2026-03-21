@@ -42,7 +42,7 @@ async def response_formatter(state: OnboardingState) -> dict[str, Any]:
     gap_count = len(state.get("gaps", []))
 
     coverage = (
-        ((matched_count + len(modules)) / required_count * 100.0)
+        (matched_count / required_count * 100.0)
         if required_count > 0
         else 100.0
     )
@@ -60,6 +60,8 @@ async def response_formatter(state: OnboardingState) -> dict[str, Any]:
         "session_id": state.get("session_id", ""),
         "candidate_name": state.get("candidate_name", ""),
         "target_role": state.get("target_role", ""),
+        "overall_readiness_score": int(round(coverage, 0)),
+        "skills_gap_analysis": state.get("gaps", []),
         "analysis_summary": {
             "total_skills_found": gap_analysis.get("candidate_skills_count", len(state.get("candidate_skills", []))),
             "skills_matched": matched_count,
@@ -68,11 +70,11 @@ async def response_formatter(state: OnboardingState) -> dict[str, Any]:
             "competency_coverage_percent": round(coverage, 1),
             "redundant_training_eliminated_percent": round(redundant_pct, 1),
         },
+        "learning_pathway": modules,
         "learning_path": modules,
         "reasoning_summary": state.get("reasoning_summary", ""),
         "pipeline_metadata": {
             "groq_tokens_used": state.get("groq_tokens_used", 0),
-            "bedrock_tokens_used": state.get("bedrock_tokens_used", 0),
             "processing_time_ms": processing_time,
             "langsmith_trace_url": "",
         },
@@ -152,8 +154,8 @@ def get_compiled_graph():
 
 async def run_pipeline(
     session_id: str,
-    resume_s3_key: str,
-    jd_s3_key: str,
+    resume_storage_path: str,
+    jd_storage_path: str,
     candidate_name: str,
     target_role: str,
     company: str = "",
@@ -162,8 +164,8 @@ async def run_pipeline(
 
     Args:
         session_id: Unique session identifier.
-        resume_s3_key: S3 key for uploaded resume.
-        jd_s3_key: S3 key for uploaded JD.
+        resume_storage_path: Storage path for uploaded resume.
+        jd_storage_path: Storage path for uploaded JD.
         candidate_name: Candidate's full name.
         target_role: Target job title.
         company: Target company.
@@ -178,10 +180,9 @@ async def run_pipeline(
         "candidate_name": candidate_name,
         "target_role": target_role,
         "company": company,
-        "resume_s3_key": resume_s3_key,
-        "jd_s3_key": jd_s3_key,
+        "resume_storage_path": resume_storage_path,
+        "jd_storage_path": jd_storage_path,
         "groq_tokens_used": 0,
-        "bedrock_tokens_used": 0,
         "processing_start_ms": int(time.monotonic() * 1000),
         "regeneration_count": 0,
         "needs_regeneration": False,

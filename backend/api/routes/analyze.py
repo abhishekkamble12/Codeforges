@@ -4,7 +4,7 @@ from fastapi import APIRouter, BackgroundTasks, HTTPException
 
 from models.request_response import AnalyzeRequest, AnalyzeResponse
 from core.logging import get_logger
-from services.redis_service import get_session_state, store_session_state
+from services.sessions_service import get_session_state, set_session_status
 
 logger = get_logger("analyze")
 
@@ -14,56 +14,53 @@ router = APIRouter()
 async def _run_analysis(session_id: str, candidate_name: str, target_role: str, company: str) -> None:
     """Background task that executes the full LangGraph pipeline.
 
-    Updates session state in Redis on start, completion, or failure.
+    Updates session state in the database on start, completion, or failure.
     """
     from agents.graph import run_pipeline
 
     try:
-        await store_session_state(session_id, {
-            "session_id": session_id,
-            "status": "processing",
-        })
+        await set_session_status(session_id, status="processing")
 
         session = await get_session_state(session_id)
         if not session:
             logger.error(f"Session not found: {session_id}")
             return
 
-        resume_s3_key = session.get("resume_s3_key", "")
-        jd_s3_key = session.get("jd_s3_key", "")
+        resume_storage_path = session.get("resume_storage_path", "")
+        jd_storage_path = session.get("jd_storage_path", "")
 
-        if not resume_s3_key or not jd_s3_key:
-            await store_session_state(session_id, {
-                "session_id": session_id,
-                "status": "failed",
-                "error": "Missing S3 keys. Upload files first.",
-            })
+        if not resume_storage_path or not jd_storage_path:
+            await set_session_status(
+                session_id,
+                status="failed",
+                error="Missing storage paths. Upload files first.",
+            )
             return
 
         result = await run_pipeline(
             session_id=session_id,
-            resume_s3_key=resume_s3_key,
-            jd_s3_key=jd_s3_key,
+            resume_storage_path=resume_storage_path,
+            jd_storage_path=jd_storage_path,
             candidate_name=candidate_name,
             target_role=target_role,
             company=company,
         )
 
-        await store_session_state(session_id, {
-            "session_id": session_id,
-            "status": "complete",
-            "result": result,
-        })
+        await set_session_status(
+            session_id,
+            status="complete",
+            result=result,
+        )
 
         logger.info(f"Pipeline completed for session {session_id}")
 
     except Exception as exc:
         logger.error(f"Pipeline failed for session {session_id}: {exc}")
-        await store_session_state(session_id, {
-            "session_id": session_id,
-            "status": "failed",
-            "error": str(exc)[:500],
-        })
+        await set_session_status(
+            session_id,
+            status="failed",
+            error=str(exc)[:500],
+        )
 
 
 @router.post("/analyze", response_model=AnalyzeResponse)
